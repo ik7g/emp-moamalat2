@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
+    direction: rtl;
+    letter-spacing: 0;
+    line-height: 1.6;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Cairo', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
+
+  .font-mono-tabular {
+    font-family: 'IBM Plex Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   1. Emerald Executive (Default): #059669 + #F8FAFC + Crisp White Cards
+   ============================================================================ */
+:root,
+html.theme-emerald {
+  --app-bg: #f8fafc;
+  --surface-bg: #ffffff;
+  --surface-muted: #f1f5f9;
+  --surface-hover: #f8fafc;
+  --sidebar-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --header-bg: rgba(255, 255, 255, 0.92);
+  --border-subtle: #e2e8f0;
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.1);
+  --accent-text: #047857;
+  --accent-border: rgba(5, 150, 105, 0.25);
+  --accent-glow: rgba(5, 150, 105, 0.18);
+}
+
+html.dark,
+html.theme-emerald.dark {
+  --app-bg: #081312;
+  --surface-bg: #0f1f1d;
+  --surface-muted: #162a27;
+  --surface-hover: #1a332f;
+  --sidebar-bg: linear-gradient(180deg, #0f1f1d 0%, #091514 100%);
+  --header-bg: rgba(15, 31, 29, 0.9);
+  --border-subtle: rgba(16, 185, 129, 0.18);
+  --accent-primary: #10b981;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --accent-text: #34d399;
+  --accent-border: rgba(52, 211, 153, 0.28);
+  --accent-glow: rgba(16, 185, 129, 0.2);
+}
+
+body {
+  background-color: var(--app-bg);
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Reusable semantic Enterprise SaaS surface & control helpers */
+.enterprise-card {
+  background-color: var(--surface-bg);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+html.dark .enterprise-card {
+  box-shadow: 0 4px 20px rgba(2, 6, 23, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.enterprise-input {
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.enterprise-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.btn-accent {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  border-radius: 0.75rem;
+  transition: background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+
+.btn-accent:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  box-shadow: 0 6px 16px -4px var(--accent-glow);
+}
+
+.btn-accent:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Safe area padding for mobile PWAs */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Print / PDF Report Styling */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-container {
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+}

@@ -1,0 +1,304 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isNotBanned() {
+      return hasUserDoc() && currentUserData().isBanned == false;
+    }
+
+    function userRole() {
+      return currentUserData().role;
+    }
+
+    function isAdmin() {
+      return isNotBanned() && userRole() == 'admin';
+    }
+
+    function isSupervisor() {
+      return isNotBanned() && userRole() == 'supervisor';
+    }
+
+    function isStaffReviewer() {
+      return isAdmin() || isSupervisor();
+    }
+
+    function isValidRole(role) {
+      return role in ['admin', 'supervisor', 'employee'];
+    }
+
+    function hasValidDualName(name) {
+      return name is string
+        && name.size() >= 3
+        && name.size() <= 100
+        && name.matches('^\\S+\\s+\\S+.*$');
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['hasAdmin', 'updatedAt'])
+        && data.keys().hasOnly(['hasAdmin', 'updatedAt', 'firstAdminUid'])
+        && data.hasAdmin is bool
+        && data.updatedAt is timestamp
+        && (!('firstAdminUid' in data) || (data.firstAdminUid is string && data.firstAdminUid.size() <= 128));
+    }
+
+    function isValidCounters(data) {
+      return data.keys().hasAll(['lastRegistrationNumber', 'updatedAt'])
+        && data.keys().hasOnly(['lastRegistrationNumber', 'updatedAt'])
+        && data.lastRegistrationNumber is int
+        && data.lastRegistrationNumber >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'dualName', 'role', 'isBanned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'dualName', 'role', 'isBanned', 'createdAt', 'updatedAt', 'lastLoginAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && hasValidDualName(data.dualName)
+        && isValidRole(data.role)
+        && data.isBanned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'registrationNumber', 'userId', 'employeeName', 'count',
+          'date', 'monthKey', 'dayName', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'registrationNumber', 'userId', 'employeeName', 'count',
+          'date', 'monthKey', 'dayName', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.registrationNumber is int && data.registrationNumber >= 1
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && hasValidDualName(data.employeeName)
+        && data.count is int && data.count >= 1 && data.count <= 100000
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.dayName is string && data.dayName.size() >= 3 && data.dayName.size() <= 30
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'userId', 'employeeName', 'actionType', 'description',
+          'timestamp', 'deviceBrowser', 'ipv4', 'ipv6', 'location'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'employeeName', 'actionType', 'description',
+          'timestamp', 'deviceBrowser', 'ipv4', 'ipv6', 'location'
+        ])
+        && data.userId is string && data.userId.size() <= 128
+        && data.employeeName is string && data.employeeName.size() <= 100
+        && data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 50
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 500
+        && data.timestamp is timestamp
+        && data.deviceBrowser is string && data.deviceBrowser.size() <= 200
+        && data.ipv4 is string && data.ipv4.size() <= 64
+        && data.ipv6 is string && data.ipv6.size() <= 128
+        && data.location is string && data.location.size() <= 120;
+    }
+
+    // =========================================================================
+    // 1. System Config & Anti-Privilege Escalation Lock
+    // =========================================================================
+    match /system/config {
+      allow get: if isSignedIn();
+      // Only the very first user can bootstrap hasAdmin: true when config does not exist yet
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/system/config)
+        && isValidSystemConfig(incoming())
+        && incoming().hasAdmin == true
+        && incoming().firstAdminUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      // Once locked, only an existing Admin can touch system/config and hasAdmin can never revert to false
+      allow update: if isAdmin()
+        && isValidSystemConfig(incoming())
+        && incoming().hasAdmin == true
+        && incoming().firstAdminUid == existing().firstAdminUid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 2. Atomic Sequential Registration Number Counter
+    // =========================================================================
+    match /system/counters {
+      allow get: if isNotBanned();
+      allow create: if isNotBanned()
+        && !exists(/databases/$(database)/documents/system/counters)
+        && isValidCounters(incoming())
+        && incoming().lastRegistrationNumber == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isNotBanned()
+        && isValidCounters(incoming())
+        && incoming().lastRegistrationNumber == existing().lastRegistrationNumber + 1
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3. Identity Settings, Report Templates & Dynamic Permissions
+    // =========================================================================
+    match /system/identity {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /system/permissions {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 4. Users Collection (Strict RBAC & Anti-Escalation)
+    // =========================================================================
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin() || isSupervisor());
+      allow list: if isAdmin() || isSupervisor();
+
+      // Registration:
+      // - First user (when /system/config does not exist yet AND config is created atomically in same batch/transaction) gets 'admin'
+      // - All subsequent users MUST start as role == 'employee' and isBanned == false
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidId(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().isBanned == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().role == 'employee' && exists(/databases/$(database)/documents/system/config))
+          ||
+          (incoming().role == 'admin'
+            && !exists(/databases/$(database)/documents/system/config)
+            && existsAfter(/databases/$(database)/documents/system/config)
+            && getAfter(/databases/$(database)/documents/system/config).data.hasAdmin == true
+            && getAfter(/databases/$(database)/documents/system/config).data.firstAdminUid == request.auth.uid)
+        );
+
+      // Update:
+      // - Admin can update dualName, role, isBanned, updatedAt
+      // - User can ONLY update lastLoginAt or set initial dualName if missing, NEVER role or isBanned
+      allow update: if isSignedIn() && isValidId(uid) && isValidUser(incoming(), uid) && (
+        (isAdmin()
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dualName', 'role', 'isBanned', 'updatedAt']))
+        ||
+        (request.auth.uid == uid
+          && existing().isBanned == false
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().role == existing().role
+          && incoming().isBanned == existing().isBanned
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt']))
+      );
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 5. Transactions Collection (Strict Data Isolation & Immutability)
+    // =========================================================================
+    match /transactions/{txId} {
+      allow get: if isNotBanned() && (
+        existing().userId == request.auth.uid || isStaffReviewer()
+      );
+
+      // Server-side query enforcement: Employees can ONLY list their own transactions
+      allow list: if isNotBanned() && (
+        resource.data.userId == request.auth.uid || isStaffReviewer()
+      );
+
+      // Create:
+      // - User must be active (not banned)
+      // - userId MUST equal request.auth.uid
+      // - employeeName MUST strictly match user's registered dualName
+      // - registrationNumber MUST atomically match system/counters after increment
+      // - Timestamps MUST equal server request.time
+      allow create: if isNotBanned()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().employeeName == currentUserData().dualName
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/system/counters).data.lastRegistrationNumber == incoming().registrationNumber;
+
+      // Update & Delete: Strictly Admin only (Employees CANNOT edit or delete after submission)
+      allow update: if isAdmin()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().userId == existing().userId
+        && incoming().registrationNumber == existing().registrationNumber
+        && incoming().employeeName == existing().employeeName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // =========================================================================
+    // 6. Audit Logs Collection (Append-only for users, Read-only for Admin)
+    // =========================================================================
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

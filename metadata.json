@@ -1,0 +1,6 @@
+{
+  "name": "نظام تسجيل ومتابعة معاملات الموظفين",
+  "description": "نظام متكامل لتسجيل ومتابعة معاملات الموظفين، التقارير الشهرية، الإحصاءات، الصلاحيات، سجل الحركات، والأرشفة مع دعم العمل كتطبيق جوال (PWA).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
